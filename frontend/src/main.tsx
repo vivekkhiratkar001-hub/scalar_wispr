@@ -21,12 +21,12 @@ function availableVoices(): Promise<SpeechSynthesisVoice[]> {
       synth.removeEventListener('voiceschanged', finish)
       resolve(synth.getVoices())
     }
-    const timeout = window.setTimeout(finish, 1000)
+    const timeout = window.setTimeout(finish, 2000)
     synth.addEventListener('voiceschanged', finish, {once:true})
   })
 }
 
-async function speech(text:string, lang:string) {
+async function speech(text:string, lang:string, setNotice:(notice:string)=>void, setSpeaking:(speaking:boolean)=>void) {
   if (!('speechSynthesis' in window)) return
   const request = ++speechRequest
   const synth = window.speechSynthesis
@@ -41,8 +41,24 @@ async function speech(text:string, lang:string) {
   const preferredVoice = voices.find(v => v.lang.toLowerCase().startsWith(preferredLanguage))
   const fallbackVoice = voices.find(v => v.lang.toLowerCase().startsWith(fallbackLanguage))
   const voice = preferredVoice || fallbackVoice
-  u.lang = voice?.lang || (lang === 'mr' && fallbackVoice ? 'hi-IN' : lang === 'hi' ? 'hi-IN' : lang === 'mr' ? 'mr-IN' : 'en-IN')
-  u.voice = voice || null
+  if (!voice) {
+    setSpeaking(false)
+    setNotice(voices.length
+      ? `No ${lang === 'mr' ? 'Marathi or Hindi' : lang === 'hi' ? 'Hindi' : 'English'} speech voice is installed. Captions are shown.`
+      : 'No speech voices are available in this browser. Install a Hindi or Marathi speech voice; captions are shown.')
+    return
+  }
+  u.lang = voice.lang
+  u.voice = voice
+  setNotice(lang === 'mr' && !preferredVoice ? 'Marathi speech voice unavailable; using Hindi voice.' : '')
+  u.onstart = () => { if (request === speechRequest) setSpeaking(true) }
+  u.onend = () => { if (request === speechRequest) setSpeaking(false) }
+  u.onerror = () => {
+    if (request === speechRequest) {
+      setSpeaking(false)
+      setNotice('The browser could not play speech. Check its installed speech voices.')
+    }
+  }
   synth.speak(u)
 }
 
@@ -50,6 +66,7 @@ function Patient() {
   const [started,setStarted] = useState(false)
   const [caption,setCaption] = useState('')
   const [speaking,setSpeaking] = useState(false)
+  const [speechNotice,setSpeechNotice] = useState('')
   const [listening,setListening] = useState(false)
   const [seconds,setSeconds] = useState(0)
   const [text,setText] = useState('')
@@ -70,7 +87,7 @@ function Patient() {
     setStarted(true); setSeconds(0); setListening(true)
     const r=await fetch(`/api/session?language_hint=${language}`,{method:'POST'}); const d=await r.json()
     setSession(d.session_id); setEngineState(d.state)
-    setCaption(d.reply_text); setSpeaking(true); speech(d.reply_text,d.reply_lang)
+    setCaption(d.reply_text); setSpeaking(true); speech(d.reply_text,d.reply_lang,setSpeechNotice,setSpeaking)
   }
 
   function dictating(value:string) {
@@ -92,7 +109,7 @@ function Patient() {
     const d=await r.json()
     setCaption(d.reply_text); setEngineState(d.state)
     setTurns(t=>[...t,{raw,normalised:d.normalised_text,parsed_digits:d.parsed_digits}])
-    setSpeaking(true); speech(d.reply_text,d.reply_lang)
+    setSpeaking(true); speech(d.reply_text,d.reply_lang,setSpeechNotice,setSpeaking)
   }
 
   function key(d:string) {
@@ -115,6 +132,7 @@ function Patient() {
     {started && <>
       <textarea ref={box} value={text} onChange={e=>dictating(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();window.clearTimeout(debounce.current);send(text)}}} placeholder="Speak here with Wispr Flow" aria-label="Wispr Flow dictation"/>
       <div className="caption" aria-live="polite">{caption}</div>
+      {speechNotice && <div className="speech-notice" role="status">{speechNotice}</div>}
       <div className="keypad">{['1','2','3','4','5','6','7','8','9','Clear','0','Yes'].map(v=><button key={v} onClick={()=>v==='Clear'?setText(''):v==='Yes'?send('Yes'):key(v)}>{v}</button>)}</div>
       <details className="judge"><summary>Judge panel</summary><b>State:</b> {engineState}<br/><b>Samples:</b> 4521, 4522, 4524<br/>{turns.map((t,i)=><div key={i}>Turn {i+1}: raw={t.raw || '(silent)'} | normalised={t.normalised} | parsed={t.parsed_digits||'-'}</div>)}</details>
     </>}
