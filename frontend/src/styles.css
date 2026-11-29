@@ -1,0 +1,9 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; background: #f7fbf8; color: #173b2a; }
+.page { min-height: 100vh; display: grid; place-content: center; text-align: center; gap: 16px; padding: 24px; }
+.page h1 { font-size: 34px; margin: 0; }
+.page p { font-size: 21px; }
+.start { border: 0; border-radius: 999px; background: #167a46; color: white; font-size: 24px; padding: 20px 36px; }
