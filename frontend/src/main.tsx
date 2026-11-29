@@ -4,15 +4,46 @@ import './styles.css'
 
 type Turn = {raw:string; normalised:string; parsed_digits:string|null}
 
-function speech(text:string, lang:string) {
+let speechRequest = 0
+
+function cancelSpeech() {
+  speechRequest += 1
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+}
+
+function availableVoices(): Promise<SpeechSynthesisVoice[]> {
+  const synth = window.speechSynthesis
+  const voices = synth.getVoices()
+  if (voices.length) return Promise.resolve(voices)
+  return new Promise(resolve => {
+    const finish = () => {
+      window.clearTimeout(timeout)
+      synth.removeEventListener('voiceschanged', finish)
+      resolve(synth.getVoices())
+    }
+    const timeout = window.setTimeout(finish, 1000)
+    synth.addEventListener('voiceschanged', finish, {once:true})
+  })
+}
+
+async function speech(text:string, lang:string) {
   if (!('speechSynthesis' in window)) return
-  window.speechSynthesis.cancel()
+  const request = ++speechRequest
+  const synth = window.speechSynthesis
+  synth.cancel()
   const u = new SpeechSynthesisUtterance(text)
-  u.lang = lang === 'hi' ? 'hi-IN' : lang === 'mr' ? 'mr-IN' : 'en-IN'
   u.rate = 0.85
-  const voices = window.speechSynthesis.getVoices()
-  u.voice = voices.find(v => v.lang.toLowerCase().startsWith(u.lang.split('-')[0])) || voices.find(v => v.lang.toLowerCase()) || null
-  window.speechSynthesis.speak(u)
+  const voices = await availableVoices()
+  if (request !== speechRequest) return
+
+  const preferredLanguage = lang === 'mr' ? 'mr' : lang === 'hi' ? 'hi' : 'en'
+  const fallbackLanguage = lang === 'mr' ? 'hi' : preferredLanguage
+  const preferredVoice = voices.find(v => v.lang.toLowerCase().startsWith(preferredLanguage))
+  const fallbackVoice = voices.find(v => v.lang.toLowerCase().startsWith(fallbackLanguage))
+  const voice = preferredVoice || fallbackVoice
+  u.lang = voice?.lang || (lang === 'mr' && fallbackVoice ? 'hi-IN' : lang === 'hi' ? 'hi-IN' : lang === 'mr' ? 'mr-IN' : 'en-IN')
+  u.voice = voice || null
+  synth.speak(u)
 }
 
 function Patient() {
@@ -35,15 +66,15 @@ function Patient() {
   useEffect(()=>{ if(started) box.current?.focus() },[started])
 
   async function start() {
-    window.speechSynthesis?.cancel()
+    cancelSpeech()
     setStarted(true); setSeconds(0); setListening(true)
-    const r=await fetch('/api/session',{method:'POST'}); const d=await r.json()
+    const r=await fetch(`/api/session?language_hint=${language}`,{method:'POST'}); const d=await r.json()
     setSession(d.session_id); setEngineState(d.state)
-    setCaption(d.reply_text); setSpeaking(true); speech(d.reply_text,'mr')
+    setCaption(d.reply_text); setSpeaking(true); speech(d.reply_text,d.reply_lang)
   }
 
   function dictating(value:string) {
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+    cancelSpeech()
     setSpeaking(false); setListening(true); setText(value)
   }
 
@@ -69,7 +100,7 @@ function Patient() {
   }
 
   function endCall() {
-    window.speechSynthesis?.cancel(); setStarted(false); setListening(false); setSpeaking(false); setText('')
+    cancelSpeech(); setStarted(false); setListening(false); setSpeaking(false); setText('')
   }
 
   const mm=String(Math.floor(seconds/60)).padStart(2,'0')

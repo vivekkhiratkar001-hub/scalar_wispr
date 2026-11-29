@@ -13,6 +13,21 @@ def test_session_and_ready_turn():
     r=client.post("/api/turn",json={"session_id":sid,"text":"Yes.","language_hint":"mr","input_method":"wispr_flow"})
     assert "तयार" in r.json()["reply_text"] or "ready" in r.json()["reply_text"].lower()
 
+def test_session_greeting_uses_selected_language():
+    for language, expected in (("mr", "mr"), ("hi", "hi"), ("en", "en")):
+        response = client.post(f"/api/session?language_hint={language}").json()
+        assert response["reply_lang"] == expected
+        assert response["reply_text"]
+
+def test_report_answer_uses_selected_language():
+    expected_text = {"mr": "तुमचा", "hi": "आपकी", "en": "Your"}
+    for language in expected_text:
+        sid = client.post(f"/api/session?language_hint={language}").json()["session_id"]
+        client.post("/api/turn", json={"session_id":sid,"text":"4521","language_hint":language})
+        response = client.post("/api/turn", json={"session_id":sid,"text":"yes","language_hint":language}).json()
+        assert response["reply_lang"] == language
+        assert expected_text[language] in response["reply_text"]
+
 def test_optional_integrations():
     assert client.post("/api/voice-note",json={"text":"hello"}).json()=={"status":"key_not_set"}
     assert client.post("/api/telephony/webhook",json={"call_id":"x","text":"4521"}).json()=={"status":"key_not_set"}

@@ -57,6 +57,6 @@ Wispr Flow is expected to type dictation into the focused patient text area. It 
 ## Limitations
 
 - Browser speech is used for spoken replies.
-- Device voice availability varies; captions remain visible.
+- Device voice availability varies. Marathi speech uses an installed Marathi voice, or falls back to Hindi when available; captions remain visible.
 - Optional integrations are stubs when keys are absent.
 - Names and phone numbers are not stored.

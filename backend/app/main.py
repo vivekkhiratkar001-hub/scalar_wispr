@@ -78,10 +78,11 @@ class SampleIn(BaseModel):
     counter_hours: str = ""
 
 @app.post("/api/session")
-def create_session():
+def create_session(language_hint: str = "mr"):
+    language = language_hint if language_hint in T else "mr"
     sid = str(uuid.uuid4())
-    sessions[sid] = DialogueSession(id=sid)
-    return {"session_id":sid,"reply_text":T["mr"]["greet"],"reply_lang":"mr","state":"ASK_TOKEN"}
+    sessions[sid] = DialogueSession(id=sid, lang=language)
+    return {"session_id":sid,"reply_text":T[language]["greet"],"reply_lang":language,"state":"ASK_TOKEN"}
 
 @app.post("/api/turn")
 def turn(body: Turn):
