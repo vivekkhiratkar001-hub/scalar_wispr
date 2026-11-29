@@ -104,8 +104,16 @@ function Staff() {
   </main>
 }
 
+function Status() {
+  const [config,setConfig]=useState<Record<string,string>>({})
+  useEffect(()=>{fetch('/api/config').then(r=>r.json()).then(setConfig)},[])
+  const labels:Record<string,string>={database:'Database',wispr_flow:'Wispr Flow input',browser_speech:'Browser speech output',llm_fallback:'LLM fallback',voice_note:'Voice-note transcription',phone_line:'Phone line'}
+  return <main className="status-page"><h1>System Status</h1><div className="badges">{Object.entries(labels).map(([key,label])=>{const value=config[key]||'ok';return <div className={'badge '+(value==='key_not_set'?'missing':'ok')} key={key}><b>{label}</b><span>{value==='key_not_set'?'key not set':value==='ok'?'ok':value}</span></div>})}</div></main>
+}
+
 function App(){
   if(location.pathname.startsWith('/staff')) return <Staff/>
+  if(location.pathname.startsWith('/status')) return <Status/>
   return <Patient/>
 }
 ReactDOM.createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>)
