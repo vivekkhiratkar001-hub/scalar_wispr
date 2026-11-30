@@ -1,8 +1,32 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import ReactDOM from 'react-dom/client'
 import './styles.css'
 
 type Turn = {raw:string; normalised:string; parsed_digits:string|null}
+
+// ─── Web Speech API types (not in all TS lib versions) ─────────────────────
+interface SpeechRecognitionEvent extends Event {
+  readonly resultIndex: number
+  readonly results: SpeechRecognitionResultList
+}
+interface SpeechRecognitionResult { readonly isFinal: boolean; [i:number]: SpeechRecognitionAlternative }
+interface SpeechRecognitionResultList { readonly length: number; [i:number]: SpeechRecognitionResult; item(i:number): SpeechRecognitionResult }
+interface SpeechRecognitionAlternative { readonly transcript: string; readonly confidence: number }
+interface ISpeechRecognition extends EventTarget {
+  lang: string; continuous: boolean; interimResults: boolean; maxAlternatives: number
+  onresult: ((e: SpeechRecognitionEvent) => void) | null
+  onerror: ((e: Event) => void) | null
+  onend: (() => void) | null
+  start(): void; stop(): void; abort(): void
+}
+declare const SpeechRecognition: { new(): ISpeechRecognition } | undefined
+declare const webkitSpeechRecognition: { new(): ISpeechRecognition } | undefined
+
+function getSpeechRecognition(): (new () => ISpeechRecognition) | null {
+  if (typeof SpeechRecognition !== 'undefined') return SpeechRecognition
+  if (typeof webkitSpeechRecognition !== 'undefined') return webkitSpeechRecognition
+  return null
+}
 
 let speechRequest = 0
 
@@ -66,12 +90,25 @@ function PhoneIcon({slash=false}:{slash?:boolean}) {
   </svg>
 }
 
+// ─── Mic icon ───────────────────────────────────────────────────────────────
+function MicIcon({active=false}:{active?:boolean}) {
+  return <svg className="mic-icon" viewBox="0 0 48 48" aria-hidden="true">
+    <rect x="18" y="4" width="12" height="22" rx="6" fill={active?'#b42318':'currentColor'}/>
+    <path d="M10 22a14 14 0 0 0 28 0" fill="none" stroke={active?'#b42318':'currentColor'} strokeWidth="3.5" strokeLinecap="round"/>
+    <line x1="24" y1="36" x2="24" y2="44" stroke={active?'#b42318':'currentColor'} strokeWidth="3.5" strokeLinecap="round"/>
+    <line x1="16" y1="44" x2="32" y2="44" stroke={active?'#b42318':'currentColor'} strokeWidth="3.5" strokeLinecap="round"/>
+  </svg>
+}
+
 function Patient() {
   const [started,setStarted] = useState(false)
   const [caption,setCaption] = useState('')
   const [speaking,setSpeaking] = useState(false)
   const [speechNotice,setSpeechNotice] = useState('')
   const [listening,setListening] = useState(false)
+  const [micActive,setMicActive] = useState(false)
+  const [micError,setMicError] = useState('')
+  const [hasBrowserSTT] = useState(()=>getSpeechRecognition()!==null)
   const [seconds,setSeconds] = useState(0)
   const [text,setText] = useState('')
   const [language,setLanguage] = useState('en')
@@ -82,9 +119,19 @@ function Patient() {
   const box=useRef<HTMLTextAreaElement>(null)
   const timer=useRef<number|undefined>(undefined)
   const debounce=useRef<number|undefined>(undefined)
+  const recognitionRef=useRef<ISpeechRecognition|null>(null)
 
   useEffect(()=>{ if(started) { timer.current=window.setInterval(()=>setSeconds(s=>s+1),1000); return ()=>clearInterval(timer.current) } },[started])
-  useEffect(()=>{ if(started) box.current?.focus() },[started])
+  useEffect(()=>{ if(started && !micActive) box.current?.focus() },[started,micActive])
+
+  // Stop mic when call ends
+  useEffect(()=>{
+    if(!started && recognitionRef.current) {
+      recognitionRef.current.abort()
+      recognitionRef.current=null
+      setMicActive(false)
+    }
+  },[started])
 
   async function start() {
     cancelSpeech()
@@ -105,35 +152,139 @@ function Patient() {
     debounce.current=window.setTimeout(()=>send(text),1500)
   },[text,started,session])
 
-  async function send(raw:string) {
+  const send = useCallback(async (raw:string) => {
     if(!session) return
     setListening(false); setText('')
-    const r=await fetch('/api/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,text:raw,language_hint:language,input_method:'wispr_flow'})})
+    const r=await fetch('/api/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,text:raw,language_hint:language,input_method:'browser_stt'})})
     const d=await r.json()
     setCaption(d.reply_text); setEngineState(d.state)
     setTurns(t=>[...t,{raw,normalised:d.normalised_text,parsed_digits:d.parsed_digits}])
     setSpeaking(true); speech(d.reply_text,d.reply_lang,setSpeechNotice,setSpeaking)
-  }
+  },[session,language])
+
+  // ── Browser STT (Web Speech API) ──────────────────────────────────────────
+  const toggleMic = useCallback(() => {
+    const SR = getSpeechRecognition()
+    if (!SR) { setMicError('Your browser does not support voice input. Try Chrome or Edge.'); return }
+
+    if (micActive) {
+      recognitionRef.current?.stop()
+      recognitionRef.current=null
+      setMicActive(false)
+      return
+    }
+
+    setMicError('')
+    const rec = new SR()
+    rec.lang = language === 'hi' ? 'hi-IN' : 'en-IN'
+    rec.continuous = true
+    rec.interimResults = true
+    rec.maxAlternatives = 1
+
+    let interim = ''
+
+    rec.onresult = (e: SpeechRecognitionEvent) => {
+      let final = ''
+      interim = ''
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript
+        if (e.results[i].isFinal) final += t
+        else interim += t
+      }
+      if (final) {
+        window.clearTimeout(debounce.current)
+        setText('')
+        setListening(false)
+        send(final.trim())
+      } else {
+        dictating(interim)
+      }
+    }
+
+    rec.onerror = (e: Event) => {
+      const err = (e as any).error as string
+      if (err === 'not-allowed') {
+        setMicError('Microphone permission was denied. Please allow microphone access and try again.')
+      } else if (err === 'no-speech') {
+        // ignore — recognition will restart
+      } else {
+        setMicError(`Microphone error: ${err}. Please try again.`)
+      }
+      setMicActive(false)
+      recognitionRef.current=null
+    }
+
+    rec.onend = () => {
+      // Auto-restart unless the user pressed stop
+      if (recognitionRef.current) {
+        try { recognitionRef.current.start() } catch {}
+      }
+    }
+
+    rec.start()
+    recognitionRef.current = rec
+    setMicActive(true)
+    setListening(true)
+    cancelSpeech()
+  }, [micActive, language, send])
+
+  // Restart recognition with correct language when language changes mid-session
+  useEffect(()=>{
+    if (micActive && recognitionRef.current) {
+      recognitionRef.current.abort()
+      recognitionRef.current=null
+      setMicActive(false)
+      // Small delay then restart
+      window.setTimeout(()=>toggleMic(), 200)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[language])
 
   function key(d:string) { dictating(text+d) }
 
   function endCall() {
+    recognitionRef.current?.abort()
+    recognitionRef.current=null
+    setMicActive(false)
     cancelSpeech(); setStarted(false); setListening(false); setSpeaking(false); setText('')
   }
 
   const mm=String(Math.floor(seconds/60)).padStart(2,'0')
   const ss=String(seconds%60).padStart(2,'0')
+  const statusLabel = started
+    ? micActive ? 'Listening (mic)… / माइक सुन रहा है'
+    : speaking ? 'Speaking… / बोल रहा है'
+    : 'Ready to listen / सुनने के लिए तैयार'
+    : 'Ready / तैयार'
+
   return <main className="patient">
-    {banner && <aside className="banner"><b>Flow setup:</b> Open Wispr Flow, set its language, click the notepad, and speak.<button onClick={()=>setBanner(false)} aria-label="Dismiss">×</button></aside>}
+    {banner && <aside className="banner">
+      <b>Voice input:</b> Click the 🎤 mic button to speak directly — or type in the box below.<button onClick={()=>setBanner(false)} aria-label="Dismiss">×</button>
+    </aside>}
     <header><h1>PHC ReportReady</h1><div className="timer">{mm}:{ss}</div></header>
     <div className="languages">{[['hi','हिंदी'],['en','English']].map(([code,label])=><button key={code} className={language===code?'active':''} onClick={()=>setLanguage(code)}>{label}</button>)}</div>
     {!started ? <div className="call-action"><button className="call-button start" onClick={start} aria-label="Start call"><PhoneIcon/></button><span>Start Call</span></div> :
       <div className="call-action"><button className="call-button end" onClick={endCall} aria-label="End call"><PhoneIcon slash/></button><span>End Call</span></div>}
-    <div className={`status ${started?(listening?'listening':speaking?'speaking':''):''}`}>{started?(speaking?'Speaking… / बोल रहा है':'Listening for Flow… / सुन रहा है'): 'Ready / तैयार'}</div>
+    <div className={`status ${started?(micActive||listening?'listening':speaking?'speaking':''):''}`}>{statusLabel}</div>
     {started && <>
-      <section className="notepad" aria-label="Mobile notepad">
-        <div className="notepad-bar"><span className="notepad-dot"/><b>Report note</b><span className="notepad-page">{turns.length + 1}</span></div>
-        <textarea ref={box} value={text} onChange={e=>dictating(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();window.clearTimeout(debounce.current);send(text)}}} placeholder="Speak here with Wispr Flow" aria-label="Wispr Flow dictation"/>
+      {/* ── Mic button ── */}
+      {hasBrowserSTT && <div className="mic-row">
+        <button
+          className={`mic-button ${micActive?'mic-active':''}`}
+          onClick={toggleMic}
+          aria-label={micActive?'Stop microphone':'Start microphone'}
+          aria-pressed={micActive}
+        >
+          <MicIcon active={micActive}/>
+        </button>
+        <span className="mic-label">{micActive?'Tap to stop mic / माइक बंद करें':'Tap to speak / बोलने के लिए टैप करें'}</span>
+      </div>}
+      {!hasBrowserSTT && <div className="mic-unavailable">🎤 Browser voice input not available. Use Chrome or Edge, or type below.</div>}
+      {micError && <div className="speech-notice" role="alert">{micError}</div>}
+
+      <section className="notepad" aria-label="Text input">
+        <div className="notepad-bar"><span className="notepad-dot"/><b>Or type here</b><span className="notepad-page">{turns.length + 1}</span></div>
+        <textarea ref={box} value={text} onChange={e=>dictating(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();window.clearTimeout(debounce.current);send(text)}}} placeholder="Type token or speak with mic above" aria-label="Text input"/>
       </section>
       <div className="caption" aria-live="polite">{caption}</div>
       {speechNotice && <div className="speech-notice" role="status">{speechNotice}</div>}
@@ -160,7 +311,7 @@ function Staff() {
 function Status() {
   const [config,setConfig]=useState<Record<string,string>>({})
   useEffect(()=>{fetch('/api/config').then(r=>r.json()).then(setConfig)},[])
-  const labels:Record<string,string>={database:'Database',wispr_flow:'Wispr Flow input',browser_speech:'Browser speech output',llm_fallback:'LLM fallback',voice_note:'Voice-note transcription',phone_line:'Phone line'}
+  const labels:Record<string,string>={database:'Database',browser_stt:'Browser voice input (STT)',browser_speech:'Browser speech output',llm_fallback:'LLM fallback',voice_note:'Voice-note transcription',phone_line:'Phone line'}
   return <main className="status-page"><h1>System Status</h1><div className="badges">{Object.entries(labels).map(([key,label])=>{const value=config[key]||'ok';return <div className={'badge '+(value==='key_not_set'?'missing':'ok')} key={key}><b>{label}</b><span>{value==='key_not_set'?'key not set':value==='ok'?'ok':value}</span></div>})}</div></main>
 }
 

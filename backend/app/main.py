@@ -65,7 +65,7 @@ def health():
 def config():
     return {
         "database":"ok",
-        "wispr_flow":"ok",
+        "browser_stt":"ok",
         "browser_speech":"ok",
         "llm_fallback":"ok" if LLM_API_KEY else "key_not_set",
         "voice_note":"ok" if SARVAM_API_KEY else "key_not_set",
