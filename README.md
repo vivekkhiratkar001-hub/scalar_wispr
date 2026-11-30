@@ -1,6 +1,6 @@
 # PHC ReportReady
 
-A voice-first report readiness service for Marathi, Hindi, and English patients.
+A voice-first report readiness service for Hindi and English patients.
 
 ## Run
 
@@ -27,7 +27,7 @@ bash scripts/check_secrets.sh
 ## 2-minute demo
 
 1. Open the patient screen and press Start Call.
-2. Say “Majha blood test report aala ka?”
+2. Say “Is my blood test report ready?”
 3. Say “4,521.” Then say “Yes.”
 4. Hear or read the ready result for 4521.
 5. Open Staff and mark 4522 Ready.
@@ -57,6 +57,6 @@ Wispr Flow is expected to type dictation into the focused patient text area. It 
 ## Limitations
 
 - Browser speech is used for spoken replies.
-- Device voice availability varies. Marathi speech uses an installed Marathi voice, or falls back to Hindi when available; captions remain visible.
+- Device voice availability varies; captions remain visible when the selected Hindi or English voice is unavailable.
 - Optional integrations are stubs when keys are absent.
 - Names and phone numbers are not stored.

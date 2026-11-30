@@ -77,7 +77,7 @@ def resolve_word(word: str):
 
 def yes(text: str) -> bool:
     n = normalise(text)
-    return any(k in n for k in ("yes","yeah","sahi","हो","हां","हा","hh"))
+    return any(k in n for k in ("yes","yeah","sahi","सही","ठीक","ठीक है","हो","हां","हाँ","हा","जी हां","जी हाँ","hh"))
 
 def no(text: str) -> bool:
     n = normalise(text)
@@ -86,12 +86,10 @@ def no(text: str) -> bool:
 def is_silent(text: str) -> bool:
     return not normalise(text)
 
-def detect_language(text: str, last: str = "mr") -> str:
+def detect_language(text: str, last: str = "en") -> str:
     if re.search(r"[अ-ह]", text):
-        return "hi" if "कैसे" in text or "है" in text or "मेरा" in text else "mr"
+        return "hi"
     n = normalise(text)
     if any(k in n for k in ("mera","mujhe","hai","char","paanch","sahi")):
         return "hi"
-    if any(k in n for k in ("majha","mala","aahe","aala","pach","paach")):
-        return "mr"
-    return last
+    return last if last in ("en", "hi") else "en"

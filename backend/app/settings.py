@@ -11,7 +11,7 @@ POSTGRES_USER = env("POSTGRES_USER", "phc")
 POSTGRES_PASSWORD = env("POSTGRES_PASSWORD", "change_me_dev_only")
 POSTGRES_DB = env("POSTGRES_DB", "phc")
 DATABASE_URL = env("DATABASE_URL", "postgresql://phc:change_me_dev_only@db:5432/phc")
-DEFAULT_LANGUAGE = env("DEFAULT_LANGUAGE", "mr")
+DEFAULT_LANGUAGE = env("DEFAULT_LANGUAGE", "en")
 TTS_RATE = env("TTS_RATE", "0.85")
 STALE_STATUS_HOURS = int(env("STALE_STATUS_HOURS", "24"))
 ALLOW_BROWSER_STT = env("ALLOW_BROWSER_STT", "false").lower() == "true"

@@ -1,6 +1,6 @@
 # PHC ReportReady
 
-Voice-first rural report readiness check for Marathi, Hindi, and English.
+Voice-first rural report readiness check for Hindi and English.
 
 ## Rules
 - Work autonomously and keep scope limited to SPEC.md.

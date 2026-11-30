@@ -36,21 +36,18 @@ async function speech(text:string, lang:string, setNotice:(notice:string)=>void,
   const voices = await availableVoices()
   if (request !== speechRequest) return
 
-  const preferredLanguage = lang === 'mr' ? 'mr' : lang === 'hi' ? 'hi' : 'en'
-  const fallbackLanguage = lang === 'mr' ? 'hi' : preferredLanguage
+  const preferredLanguage = lang === 'hi' ? 'hi' : 'en'
   const preferredVoice = voices.find(v => v.lang.toLowerCase().startsWith(preferredLanguage))
-  const fallbackVoice = voices.find(v => v.lang.toLowerCase().startsWith(fallbackLanguage))
-  const voice = preferredVoice || fallbackVoice
-  if (!voice) {
+  if (!preferredVoice) {
     setSpeaking(false)
     setNotice(voices.length
-      ? `No ${lang === 'mr' ? 'Marathi or Hindi' : lang === 'hi' ? 'Hindi' : 'English'} speech voice is installed. Captions are shown.`
-      : 'No speech voices are available in this browser. Install a Hindi or Marathi speech voice; captions are shown.')
+      ? `No ${lang === 'hi' ? 'Hindi' : 'English'} speech voice is installed. Captions are shown.`
+      : 'No speech voices are available in this browser. Captions are shown.')
     return
   }
-  u.lang = voice.lang
-  u.voice = voice
-  setNotice(lang === 'mr' && !preferredVoice ? 'Marathi speech voice unavailable; using Hindi voice.' : '')
+  u.lang = preferredVoice.lang
+  u.voice = preferredVoice
+  setNotice('')
   u.onstart = () => { if (request === speechRequest) setSpeaking(true) }
   u.onend = () => { if (request === speechRequest) setSpeaking(false) }
   u.onerror = () => {
@@ -62,6 +59,13 @@ async function speech(text:string, lang:string, setNotice:(notice:string)=>void,
   synth.speak(u)
 }
 
+function PhoneIcon({slash=false}:{slash?:boolean}) {
+  return <svg className="phone-icon" viewBox="0 0 48 48" aria-hidden="true">
+    <path d="M14.2 7.5 20 6l4.2 10.1-4.5 3.3c2 4.1 5.1 7.2 9.2 9.2l3.3-4.5L42.3 28l-1.5 5.8c-.7 2.8-3.4 4.5-6.2 3.8C21.2 34.1 13.9 26.8 10.4 13.4c-.7-2.8 1-5.5 3.8-6.2Z" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"/>
+    {slash && <path d="m8 8 32 32" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"/>}
+  </svg>
+}
+
 function Patient() {
   const [started,setStarted] = useState(false)
   const [caption,setCaption] = useState('')
@@ -70,7 +74,7 @@ function Patient() {
   const [listening,setListening] = useState(false)
   const [seconds,setSeconds] = useState(0)
   const [text,setText] = useState('')
-  const [language,setLanguage] = useState('mr')
+  const [language,setLanguage] = useState('en')
   const [banner,setBanner] = useState(true)
   const [session,setSession] = useState('')
   const [turns,setTurns] = useState<Turn[]>([])
@@ -102,7 +106,6 @@ function Patient() {
   },[text,started,session])
 
   async function send(raw:string) {
-    if(!raw.trim() && started) { raw='' }
     if(!session) return
     setListening(false); setText('')
     const r=await fetch('/api/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,text:raw,language_hint:language,input_method:'wispr_flow'})})
@@ -112,9 +115,7 @@ function Patient() {
     setSpeaking(true); speech(d.reply_text,d.reply_lang,setSpeechNotice,setSpeaking)
   }
 
-  function key(d:string) {
-    dictating(text+d)
-  }
+  function key(d:string) { dictating(text+d) }
 
   function endCall() {
     cancelSpeech(); setStarted(false); setListening(false); setSpeaking(false); setText('')
@@ -123,14 +124,17 @@ function Patient() {
   const mm=String(Math.floor(seconds/60)).padStart(2,'0')
   const ss=String(seconds%60).padStart(2,'0')
   return <main className="patient">
-    {banner && <aside className="banner"><b>Flow setup:</b> Open Wispr Flow, set its language, click the box, and speak.<button onClick={()=>setBanner(false)} aria-label="Dismiss">×</button></aside>}
+    {banner && <aside className="banner"><b>Flow setup:</b> Open Wispr Flow, set its language, click the notepad, and speak.<button onClick={()=>setBanner(false)} aria-label="Dismiss">×</button></aside>}
     <header><h1>PHC ReportReady</h1><div className="timer">{mm}:{ss}</div></header>
-    <div className="languages">{[['mr','मराठी'],['hi','हिंदी'],['en','English']].map(([code,label])=><button key={code} className={language===code?'active':''} onClick={()=>setLanguage(code)}>{label}</button>)}</div>
-    {!started ? <button className="start" onClick={start}>Start Call</button> :
-      <button className="end" onClick={endCall}>End Call</button>}
-    <div className={`status ${started?(listening?'listening':speaking?'speaking':''):''}`}>{started?(speaking?'Speaking… / बोलत आहे':'Listening for Flow… / ऐकतोय'): 'Ready / तयार'}</div>
+    <div className="languages">{[['hi','हिंदी'],['en','English']].map(([code,label])=><button key={code} className={language===code?'active':''} onClick={()=>setLanguage(code)}>{label}</button>)}</div>
+    {!started ? <div className="call-action"><button className="call-button start" onClick={start} aria-label="Start call"><PhoneIcon/></button><span>Start Call</span></div> :
+      <div className="call-action"><button className="call-button end" onClick={endCall} aria-label="End call"><PhoneIcon slash/></button><span>End Call</span></div>}
+    <div className={`status ${started?(listening?'listening':speaking?'speaking':''):''}`}>{started?(speaking?'Speaking… / बोल रहा है':'Listening for Flow… / सुन रहा है'): 'Ready / तैयार'}</div>
     {started && <>
-      <textarea ref={box} value={text} onChange={e=>dictating(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();window.clearTimeout(debounce.current);send(text)}}} placeholder="Speak here with Wispr Flow" aria-label="Wispr Flow dictation"/>
+      <section className="notepad" aria-label="Mobile notepad">
+        <div className="notepad-bar"><span className="notepad-dot"/><b>Report note</b><span className="notepad-page">{turns.length + 1}</span></div>
+        <textarea ref={box} value={text} onChange={e=>dictating(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();window.clearTimeout(debounce.current);send(text)}}} placeholder="Speak here with Wispr Flow" aria-label="Wispr Flow dictation"/>
+      </section>
       <div className="caption" aria-live="polite">{caption}</div>
       {speechNotice && <div className="speech-notice" role="status">{speechNotice}</div>}
       <div className="keypad">{['1','2','3','4','5','6','7','8','9','Clear','0','Yes'].map(v=><button key={v} onClick={()=>v==='Clear'?setText(''):v==='Yes'?send('Yes'):key(v)}>{v}</button>)}</div>

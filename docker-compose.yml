@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-phc}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_dev_only}
       POSTGRES_DB: ${POSTGRES_DB:-phc}
+    ports:
+      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,7 +23,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_dev_only}
       POSTGRES_DB: ${POSTGRES_DB:-phc}
       DATABASE_URL: ${DATABASE_URL:-postgresql://phc:change_me_dev_only@db:5432/phc}
-      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-mr}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-en}
       TTS_RATE: ${TTS_RATE:-0.85}
       STALE_STATUS_HOURS: ${STALE_STATUS_HOURS:-24}
       ALLOW_BROWSER_STT: ${ALLOW_BROWSER_STT:-false}

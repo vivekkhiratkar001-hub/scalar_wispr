@@ -2,6 +2,7 @@ import asyncio
 import json
 import uuid
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -17,6 +18,14 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 sessions = {}
 subscribers = []
+
+def opening_greeting(language: str) -> str:
+    hour = datetime.now(ZoneInfo("Asia/Kolkata")).hour
+    period = "morning" if hour < 12 else "afternoon" if hour < 17 else "evening"
+    if language == "hi":
+        greetings = {"morning":"सुप्रभात।", "afternoon":"नमस्कार।", "evening":"शुभ संध्या।"}
+        return f"{greetings[period]} मैं जाँच करूंगा कि आपकी रिपोर्ट तैयार है या नहीं।"
+    return f"Good {period}. I will check whether your report is ready."
 
 @app.on_event("startup")
 def startup():
@@ -66,7 +75,7 @@ def config():
 class Turn(BaseModel):
     session_id: str
     text: str = ""
-    language_hint: str = "mr"
+    language_hint: str = "en"
     input_method: str = "wispr_flow"
 
 class SampleIn(BaseModel):
@@ -78,11 +87,11 @@ class SampleIn(BaseModel):
     counter_hours: str = ""
 
 @app.post("/api/session")
-def create_session(language_hint: str = "mr"):
-    language = language_hint if language_hint in T else "mr"
+def create_session(language_hint: str = "en"):
+    language = language_hint if language_hint in ("en", "hi") else "en"
     sid = str(uuid.uuid4())
     sessions[sid] = DialogueSession(id=sid, lang=language)
-    return {"session_id":sid,"reply_text":T[language]["greet"],"reply_lang":language,"state":"ASK_TOKEN"}
+    return {"session_id":sid,"reply_text":opening_greeting(language),"reply_lang":language,"state":"ASK_TOKEN"}
 
 @app.post("/api/turn")
 def turn(body: Turn):

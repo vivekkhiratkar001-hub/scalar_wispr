@@ -11,7 +11,8 @@ def test_variant_and_mixed():
     assert parse_digits("pach paach four char") == "5544"
     assert yes("Yes. हो.") or yes("sahi hai")
     assert no("नाही!") or no("No.")
-    assert detect_language("Majha blood test report aala ka?") == "mr"
+    assert detect_language("Mera blood test report taiyar hai?") == "hi"
+    assert detect_language("Is my blood test report ready?") == "en"
     assert detect_language("Mera token char paanch two one hai") == "hi"
 
 def test_normalise_fillers():

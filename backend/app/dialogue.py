@@ -3,30 +3,13 @@ from datetime import datetime
 from .speech import parse_digits, yes, no, is_silent, detect_language
 
 T = {
-    "mr": {
-        "greet":"नमस्कार. तुमचा रिपोर्ट तयार आहे का हे तपासू.",
-        "ask":"कृपया चार आकडी टोकन सांगा.",
-        "confirm":"मी ऐकलो","confirm_end":"ही संख्या बरोबर आहे का?",
-        "wrong_count":"मी ऐकलो {count} आकडे. कृपया चारही हळूहळू सांगा.",
-        "no_confirm":"ठीक आहे. आता अंक एकेक करून सांगा.",
-        "unknown":"ही संख्या अचूक आहे का?",
-        "not_found":"स्लिप तपासा किंवा काउंटरवर विचारा.",
-        "silence":"ऐकू येत नाही. शांत जागेवर हळू बोला.",
-        "keypad":"कीपॅड वापरा. नंतर PHC काउंटरला विचारा.",
-        "offer":"दुसरे रिपोर्ट तपासायचे आहे का?",
-        "bye":"धन्यवाद.",
-        "ready":"तुमचा रिपोर्ट तयार आहे. काउंटरचे कामकाज {hours}. टोकन सोबत आणा.",
-        "processing":"तुमचा रिपोर्ट तयार नाही. {date} नंतर येऊ नका.",
-        "district":"रिपोर्ट जिल्हा प्रयोगशाळेत गेला आहे. {date} पर्यंत येऊ नका.",
-        "stale":"मला खात्री नाही. कृपया काउंटरवर तपासा.",
-    },
     "hi": {
         "greet":"नमस्ते. मैं रिपोर्ट तैयार है या नहीं जांचूंगा.",
         "ask":"कृपया चार अंकों का टोकन बताएं.",
         "confirm":"मैंने सुना","confirm_end":"क्या यह संख्या सही है?",
         "wrong_count":"मैंने {count} अंक सुने. कृपया चारों अंक धीरे बताएं.",
         "no_confirm":"ठीक है. अब अंक एक-एक करके बताएं.",
-        "unknown":"क्या यह संख्या सही है?",
+        "unknown":"टोकन अमान्य है। कृपया फिर से जाँचें।",
         "not_found":"स्लिप जांचें या काउंटर पर पूछें.",
         "silence":"आवाज नहीं आया. शांत जगह पर धीरे बोलें.",
         "keypad":"कीपैड का उपयोग करें. फिर PHC काउंटर पर पूछें.",
@@ -43,7 +26,7 @@ T = {
         "confirm":"I heard","confirm_end":"Is this number correct?",
         "wrong_count":"I heard {count} digits. Please say all 4 slowly.",
         "no_confirm":"Okay. Say one digit at a time.",
-        "unknown":"Are these digits right?",
+        "unknown":"Token is invalid. Please check again.",
         "not_found":"Check the slip or ask at the counter.",
         "silence":"I can't hear you. Move somewhere quieter and speak slowly.",
         "keypad":"Use the keypad. Please ask at the PHC counter.",
@@ -60,18 +43,24 @@ T = {
 class Session:
     id: str
     state: str = "ASK_TOKEN"
-    lang: str = "mr"
+    lang: str = "en"
     token: str = ""
     failures: int = 0
     silent_turns: int = 0
     unknown_check: bool = False
     turns: list = field(default_factory=list)
 
+HINDI_DIGITS = {
+    "0":"शून्य", "1":"एक", "2":"दो", "3":"तीन", "4":"चार",
+    "5":"पाँच", "6":"छह", "7":"सात", "8":"आठ", "9":"नौ",
+}
+
 def speak_digits(token: str, lang: str) -> str:
-    spaced = T[lang]["confirm"] + " " + " ".join(token)
+    spoken_token = " ".join(HINDI_DIGITS[d] for d in token) if lang == "hi" else " ".join(token)
+    spaced = T[lang]["confirm"] + " " + spoken_token
     return spaced + ". " + T[lang]["confirm_end"]
 
-def process(session: Session, text: str, language_hint: str = "mr", stale_hours: int = 24):
+def process(session: Session, text: str, language_hint: str = "en", stale_hours: int = 24):
     lang = detect_language(text, session.lang if language_hint == "auto" else language_hint)
     session.lang = lang
     normalised = " ".join(text.lower().replace(".", " ").split())
@@ -163,11 +152,11 @@ def process(session: Session, text: str, language_hint: str = "mr", stale_hours:
 
 def correction(text: str, token: str):
     n = text.lower()
-    m = __import__("re").search(r"(first|one|पहला|पहिले|प्रथम)| (second|two|दुसरा|दूसरा)| (third|तीसरा)| (fourth|four|चौथा)", " " + n)
+    m = __import__("re").search(r"(first|one|पहला|प्रथम)| (second|two|दूसरा)| (third|तीसरा)| (fourth|four|चौथा)", " " + n)
     if not m:
         return None
     parsed = parse_digits(n)
     if not parsed or len(parsed) != 1:
         return None
-    idx = 0 if any(k in n for k in ("first","one","पहला","पहिले","प्रथम")) else 1 if any(k in n for k in ("second","two","दुसरा","दूसरा")) else 2 if "third" in n or "तीसरा" in n else 3
+    idx = 0 if any(k in n for k in ("first","one","पहला","प्रथम")) else 1 if any(k in n for k in ("second","two","दूसरा")) else 2 if "third" in n or "तीसरा" in n else 3
     return token[:idx] + parsed + token[idx+1:]
